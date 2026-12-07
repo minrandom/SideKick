@@ -24,17 +24,24 @@ jobs:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.5'
+          php-version: '8.3'
           coverage: none
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install PHP dependencies and Pest
+      - name: Install locked PHP dependencies
         run: |
-          composer install --no-interaction --prefer-dist
-          composer require --dev 'pestphp/pest:^3.8' --with-all-dependencies --no-interaction --prefer-dist
+          composer config platform.php 8.3.0
+          composer require --dev 'pestphp/pest:^3.8' --no-update --no-interaction
+          composer update --minimal-changes --no-interaction --prefer-dist
           cp .env.example .env
           php artisan key:generate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: php83-composer-files
+          path: |
+            composer.json
+            composer.lock
       - name: Build production assets
         run: |
           if [ ! -f package-lock.json ]; then
