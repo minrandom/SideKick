@@ -1,0 +1,59 @@
+name: FreelanceKit landing
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/freelancekit-landing.yml'
+      - 'routes/**'
+      - 'resources/**'
+      - 'tests/Pest/**'
+      - 'composer.*'
+      - 'package*.json'
+      - 'vite.config.js'
+
+permissions:
+  contents: read
+
+jobs:
+  landing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SESSION_DRIVER: array
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install PHP dependencies and Pest
+        run: |
+          composer install --no-interaction --prefer-dist
+          composer require --dev 'pestphp/pest:^3.8' --with-all-dependencies --no-interaction --prefer-dist
+          cp .env.example .env
+          php artisan key:generate
+      - name: Build production assets
+        run: |
+          if [ ! -f package-lock.json ]; then
+            npm install --package-lock-only
+          fi
+          npm ci
+          npm run build
+      - name: Run Pest landing test
+        run: vendor/bin/pest tests/Pest/LandingPageTest.php
+      - name: Check guest HTTP response and stylesheet
+        run: |
+          php artisan serve --host=127.0.0.1 --port=8000 > /tmp/freelancekit-server.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          base_url=http://127.0.0.1:8000
+          status=$(curl --silent --show-error --retry 10 --retry-connrefused --output /tmp/freelancekit-landing.html --write-out '%{http_code}' "$base_url/")
+          test "$status" = 200
+          grep -Fq 'Buat invoice untuk proyek freelance' /tmp/freelancekit-landing.html
+          css_path=$(php -r '$manifest = json_decode(file_get_contents("public/build/manifest.json"), true, 512, JSON_THROW_ON_ERROR); echo $manifest["resources/css/app.css"]["file"];')
+          test -n "$css_path"
+          grep -Fq "/build/$css_path" /tmp/freelancekit-landing.html
+          curl --fail --silent --show-error "$base_url/build/$css_path" --output /tmp/freelancekit-landing.css
+          test -s /tmp/freelancekit-landing.css
